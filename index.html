@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
-<meta name="app-version" content="1.17.0">
+<meta name="app-version" content="1.17.1">
 <meta http-equiv="Content-Security-Policy" content="
   default-src 'self';
   script-src 'self' https://cdnjs.cloudflare.com https://challenges.cloudflare.com;
@@ -855,6 +855,9 @@ body.privacy-on #personalNotesInput{filter:blur(7px);pointer-events:none;user-se
 .loan-due-line.late{color:var(--red);font-weight:600;}
 .loan-due-pill{background:rgba(255,194,77,.1);border-color:rgba(255,194,77,.35);}
 .loan-due-pill span{color:var(--gold);}
+.save-wd-btn{margin-top:10px;background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;}
+.save-wd-btn:active{transform:scale(.97);}
+#withdrawGoBtn:disabled{opacity:.45;}
 </style>
 </head>
 <body>
@@ -1254,6 +1257,8 @@ body.privacy-on #personalNotesInput{filter:blur(7px);pointer-events:none;user-se
         <div class="faq-a">Tap “+ Add extra income”. Pick the currency you actually received it in and the app looks up a live exchange rate (from Frankfurter, a free service that collects rates from central banks and other official sources) and shows a preview like “≈ ₦77,500 at today’s rate” before you save. The original amount, currency, rate and date are kept on the entry, and only the converted home-currency amount counts toward your budget. If the live rate can’t be fetched (no connection, or an unusual currency), enter the amount in your home currency instead.</div></div>
       <div class="faq-item"><div class="faq-q">What does “Safe to spend per day” mean?</div>
         <div class="faq-a">It’s (remaining budget) ÷ (days left until payday) — a pace check. Spending at or below it each remaining day lands you within budget by payday; going over on one day just means tighter days ahead, not an emergency. It only applies to Salary; Wages cycles have no end date, so it isn’t shown.</div></div>
+      <div class="faq-item"><div class="faq-q">How do I take money out of my savings to spend?</div>
+        <div class="faq-a">Open Finance, then Savings, and tap “Take money out to spend” on the pot. Enter the amount. The pot goes down by that amount and the same amount is added to your available money for this cycle, listed under Extra income as “From savings”. If your balance was below zero it rises by the same amount. Deleting that Extra income entry puts the money back in the pot.</div></div>
       <div class="faq-item"><div class="faq-q">Why aren’t Savings and Emergency Fund counted as spending?</div>
         <div class="faq-a">Money you move into savings or investments isn’t an expense — it’s still yours, just set aside. It’s left out of “Spent” and tracked on the Finance → Savings tab, which shows <b>Savings</b> and <b>Investments</b> as two separate cards (each with its own total and goals — choose which a pot counts as with “Counts as” in Settings, or pick the Investments group when adding a category), where it builds toward a goal over time instead of resetting each cycle. When you reach a goal the bar shows 100%+ and it’s marked “Target met”; nothing else changes automatically, so you decide whether to raise the goal or redirect contributions.</div></div>
       <div class="faq-item"><div class="faq-q">What are the green, amber and red icons on my categories?</div>
@@ -1956,6 +1961,21 @@ body.privacy-on #personalNotesInput{filter:blur(7px);pointer-events:none;user-se
   </div>
   <button class="btn btn-primary" id="loanRepaySaveBtn">Log repayment</button>
   <button class="btn btn-ghost" id="loanRepayCancelBtn">Cancel</button>
+</div>
+
+<div class="sheet" id="withdrawSheet">
+  <div class="sheet-handle"></div>
+  <h3 id="withdrawTitle">Take money out</h3>
+  <p id="withdrawPotLine" style="font-size:12px;color:var(--muted);margin:-6px 0 10px;"></p>
+  <div class="field">
+    <label>Amount to move to spending</label>
+    <input type="number" id="withdrawAmount" class="amt-input" inputmode="decimal" step="1" min="0">
+    <button type="button" id="withdrawAllBtn" style="background:none;border:0;color:var(--gold);font-size:12px;font-weight:700;cursor:pointer;padding:6px 0 0;font-family:inherit;">Take all</button>
+  </div>
+  <div id="withdrawPreview" style="font-size:12.5px;line-height:1.6;margin:0 0 12px;"></div>
+  <div style="font-size:11px;color:var(--muted);line-height:1.5;margin:0 0 12px;">The pot goes down by this amount and the same amount is added to your available money for this cycle, shown in Extra income as "From savings". Deleting that entry puts the money back.</div>
+  <button class="btn btn-primary" id="withdrawGoBtn">Move to spending</button>
+  <button class="btn btn-ghost" id="withdrawCancelBtn">Cancel</button>
 </div>
 
 <div class="sheet" id="adjustSheet">
