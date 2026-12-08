@@ -7,7 +7,7 @@
    lifts. index.html carries <meta name="app-version">; if it doesn't match
    this file, clear the caches and reload once with a cache-busting URL.
    ============================================================ */
-window.__APP_VERSION = '1.17.0';
+window.__APP_VERSION = '1.17.1';
 (function versionHandshake(){
   var meta = document.querySelector('meta[name="app-version"]');
   if(meta && meta.getAttribute('content') === window.__APP_VERSION) return;
@@ -854,6 +854,23 @@ function totalSavingsBudget(){ return savingsCategories().reduce((s,c)=>s+Number
 function extraTotal(){ return state.extraIncome.reduce((s,e)=>s+Number(e.amount),0); }
 function combinedIncome(){ return Number(state.income||0) + extraTotal(); }
 function lifetimeSaved(catId){ return ((state.savingsAccumulated || {})[catId]||0) + spentFor(catId); }
+
+/* Taking money out of a savings or investment pot. It lowers the pot and adds the
+   same amount to this cycle's available money as an income entry named
+   "From savings: <pot>", so both sides use data that already syncs. */
+const WD_PREFIX = 'From savings: ';
+function withdrawCatOf(e){
+  if(!e) return null;
+  if(e.savingsCatId && catById(e.savingsCatId)) return catById(e.savingsCatId);
+  const src = String(e.source || '');
+  if(src.indexOf(WD_PREFIX) !== 0) return null;
+  const name = src.slice(WD_PREFIX.length);
+  return savingsCategories().find(c=>c.name === name) || null;
+}
+function withdrawnThisCycle(catId){
+  return (state.extraIncome||[]).reduce((s,e)=>{ const c = withdrawCatOf(e); return s + (c && c.id === catId ? Number(e.amount)||0 : 0); }, 0);
+}
+function availableNow(){ return combinedIncome() - totalSpent() - savingsContribThisCycle(); }
 
 function debtById(id){ return state.debts.find(d=>d.id===id); }
 function paidForDebt(debtId){
@@ -1801,9 +1818,15 @@ function renderExtraIncome(){
       </div>`;
     wrap.appendChild(row);
     row.querySelector('.tx-del').addEventListener('click', ()=>{
+      const wdCat = withdrawCatOf(e);
       state.extraIncome = state.extraIncome.filter(x=>x.id!==e.id);
+      if(wdCat){
+        // removing a savings withdrawal puts the money back into its pot
+        if(!state.savingsAccumulated) state.savingsAccumulated = {};
+        state.savingsAccumulated[wdCat.id] = (Number(state.savingsAccumulated[wdCat.id])||0) + (Number(e.amount)||0);
+      }
       saveState(); renderAll();
-      showToast('Removed');
+      showToast(wdCat ? 'Removed and returned to ' + wdCat.name : 'Removed');
     });
   });
 }
@@ -1998,14 +2021,16 @@ function renderSavingsTab(){
               <button class="save-adjust-btn" data-adjust="${cat.id}" data-kind="${sec.kind}" data-name="${escapeHtml(cat.name)}" aria-label="Adjust total saved" title="Adjust total saved">✎</button>
             </div>
           </div>
-          <div class="save-sub">+${fmt(thisCycle)} ${sec.verb} this cycle</div>
+          <div class="save-sub">+${fmt(thisCycle)} ${sec.verb} this cycle${withdrawnThisCycle(cat.id) > 0 ? ' · -' + fmt(withdrawnThisCycle(cat.id)) + ' taken out' : ''}</div>
         </div>
       </div>
       ${goal>0 ? `<div class="save-foot" style="margin-top:8px;"><span>Goal: ${fmt(goal)}</span></div>` : `<div class="save-foot"><span>No goal set — add one in Settings</span></div>`}
+      ${total>0 ? `<button class="save-wd-btn" type="button" data-withdraw="${cat.id}">Take money out to spend</button>` : ''}
     `;
     wrap.appendChild(div);
   });
   });
+  wrap.querySelectorAll('[data-withdraw]').forEach(btn=>btn.addEventListener('click', ()=>openWithdrawSheet(btn.dataset.withdraw)));
   wrap.querySelectorAll('[data-adjust]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
       const catId = btn.dataset.adjust;
@@ -4570,6 +4595,55 @@ let confirmResolver = null;
 // past payment/repayment that already happened but was never logged, without
 // it hitting this cycle's budget the way a normal transaction would).
 const adjustSheet = document.getElementById('adjustSheet');
+const withdrawSheet = document.getElementById('withdrawSheet');
+let withdrawCatId = null;
+function withdrawPreview(){
+  const cat = catById(withdrawCatId); if(!cat) return;
+  const pot = lifetimeSaved(cat.id);
+  const amt = Number(document.getElementById('withdrawAmount').value) || 0;
+  const box = document.getElementById('withdrawPreview'), btn = document.getElementById('withdrawGoBtn');
+  if(amt > pot){
+    box.textContent = 'That is more than the ' + fmt(pot) + ' in this pot.';
+    box.style.color = 'var(--red)'; btn.disabled = true; return;
+  }
+  btn.disabled = !(amt > 0);
+  box.style.color = '';
+  const avail = availableNow();
+  box.innerHTML = escapeHtml(cat.name) + ': ' + fmt(pot) + ' → <b>' + fmt(pot - amt) + '</b><br>Available to spend: ' + fmtInc(avail) + ' → <b>' + fmtInc(avail + amt) + '</b>';
+}
+function openWithdrawSheet(catId){
+  const cat = catById(catId); if(!cat) return;
+  withdrawCatId = catId;
+  document.getElementById('withdrawTitle').textContent = 'Take money out of ' + cat.name;
+  document.getElementById('withdrawPotLine').textContent = 'In this pot now: ' + fmt(lifetimeSaved(catId));
+  document.getElementById('withdrawAmount').value = '';
+  applyMoneyPlaceholder(document.getElementById('withdrawAmount'));
+  withdrawPreview();
+  activeSheet = withdrawSheet; openSheetEl(withdrawSheet);
+}
+document.getElementById('withdrawAmount').addEventListener('input', withdrawPreview);
+document.getElementById('withdrawAllBtn').addEventListener('click', ()=>{
+  if(!withdrawCatId) return;
+  document.getElementById('withdrawAmount').value = Math.max(lifetimeSaved(withdrawCatId), 0);
+  withdrawPreview();
+});
+document.getElementById('withdrawCancelBtn').addEventListener('click', ()=>{ closeSheetEl(withdrawSheet); activeSheet = null; withdrawCatId = null; });
+document.getElementById('withdrawGoBtn').addEventListener('click', ()=>{
+  const cat = catById(withdrawCatId); if(!cat) return;
+  const amt = Math.round(Number(document.getElementById('withdrawAmount').value) || 0);
+  const pot = lifetimeSaved(cat.id);
+  if(amt <= 0){ showToast('Enter an amount'); return; }
+  if(amt > pot){ showToast('More than the pot holds'); return; }
+  if(!state.savingsAccumulated) state.savingsAccumulated = {};
+  // lifetimeSaved = savingsAccumulated + this cycle's contributions, so lowering
+  // the accumulated part lowers the pot by exactly the amount taken out.
+  state.savingsAccumulated[cat.id] = (Number(state.savingsAccumulated[cat.id])||0) - amt;
+  state.extraIncome.push({ id: uniqueId(), source: WD_PREFIX + cat.name, date: toDateInput(new Date()), amount: amt, savingsCatId: cat.id });
+  saveState(); renderAll();
+  closeSheetEl(withdrawSheet); activeSheet = null; withdrawCatId = null;
+  showToast(fmt(amt) + ' moved to your spending money');
+});
+
 let adjustContext = null;
 function openAdjustSheet(opts){
   adjustContext = opts;
@@ -4591,7 +4665,8 @@ document.getElementById('adjustSheetSaveBtn').addEventListener('click', ()=>{
     // out the live contribution to land exactly on the total they typed.
     const contributed = spentFor(adjustContext.id);
     if(!state.savingsAccumulated) state.savingsAccumulated = {};
-    state.savingsAccumulated[adjustContext.id] = Math.max(val - contributed, 0);
+    if(val < 0){ showToast('The total cannot be negative'); return; }
+    state.savingsAccumulated[adjustContext.id] = val - contributed;
   } else if(adjustContext.type==='debt'){
     state.debtPaidAccumulated[adjustContext.id] = Math.max((state.debtPaidAccumulated[adjustContext.id]||0) + val, 0);
     queueLoanDebtOp('adjustDebtPaid', {debtId: adjustContext.id, delta: val});
